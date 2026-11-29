@@ -1,6 +1,9 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, Transfer};
 
+pub mod raydium;
+use raydium::*;
+
 declare_id!("GUCvUxSVPPYudrxDT3RLf3ESEwmiFDJ273iwqoNm1YV2");
 
 // Константы
@@ -73,6 +76,7 @@ pub mod simple_vault {
 
         // Проверки
         require!(!vault.paused, VaultError::VaultPaused);
+        require!(!vault.in_market, VaultError::InMarket);
         require!(amount > 0, VaultError::ZeroAmount);
         require!(amount >= MIN_DEPOSIT, VaultError::DepositTooSmall);
 
@@ -204,12 +208,66 @@ pub mod simple_vault {
         let amount = ctx.accounts.user_share_account.amount;
         redeem(ctx, amount)
     }
+
+    pub fn add_pair_token(ctx: Context<AddPairToken>) -> Result<()> {
+        raydium::add_pair_token(ctx)
+    }
+
+    pub fn swap<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultSwap<'info>>,
+        amount_in: u64,
+        min_amount_out: u64,
+        a_to_b: bool,
+    ) -> Result<()> {
+        raydium::swap(ctx, amount_in, min_amount_out, a_to_b)
+    }
+
+    pub fn open_position<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultOpenPosition<'info>>,
+        tick_lower_index: i32,
+        tick_upper_index: i32,
+        tick_array_lower_start_index: i32,
+        tick_array_upper_start_index: i32,
+        amount_0_max: u64,
+        amount_1_max: u64,
+        base_0: bool,
+    ) -> Result<()> {
+        raydium::open_position(
+            ctx,
+            tick_lower_index,
+            tick_upper_index,
+            tick_array_lower_start_index,
+            tick_array_upper_start_index,
+            amount_0_max,
+            amount_1_max,
+            base_0,
+        )
+    }
+
+    pub fn collect_fees<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultPosition<'info>>,
+    ) -> Result<()> {
+        raydium::collect_fees(ctx)
+    }
+
+    pub fn close_position<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultPosition<'info>>,
+        amount_0_min: u64,
+        amount_1_min: u64,
+    ) -> Result<()> {
+        raydium::close_position(ctx, amount_0_min, amount_1_min)
+    }
+
+    pub fn sync_vault(ctx: Context<SyncVault>) -> Result<()> {
+        raydium::sync_vault(ctx)
+    }    
 }
 
 // Общая логика вывода учебных токенов.
 fn redeem(ctx: Context<Withdraw>, shares_amount: u64) -> Result<()> {
     let vault = &mut ctx.accounts.vault_state;
     require!(!vault.paused, VaultError::VaultPaused);
+    require!(!vault.in_market, VaultError::InMarket);
     require!(shares_amount > 0, VaultError::ZeroAmount);
     let total_tokens = ctx.accounts.vault_token_account.amount;
     let total_shares = ctx.accounts.share_mint.supply;
@@ -415,7 +473,7 @@ pub struct Deposit<'info> {
         has_one = share_mint,
         has_one = fee_wallet,
     )]
-    pub vault_state: Account<'info, VaultState>,
+    pub vault_state: Box<Account<'info, VaultState>>,
 
     /// Карточка пользователя
     #[account(
@@ -429,7 +487,7 @@ pub struct Deposit<'info> {
         constraint = user_card.owner == user.key(),
         constraint = user_card.vault == vault_state.key(),
     )]
-    pub user_card: Account<'info, UserCard>,
+    pub user_card: Box<Account<'info, UserCard>>,
 
     /// Токен-аккаунт Vault
     #[account(
@@ -437,7 +495,7 @@ pub struct Deposit<'info> {
         constraint = vault_token_account.mint == vault_state.token_mint,
         constraint = vault_token_account.owner == vault_state.key(),
     )]
-    pub vault_token_account: Account<'info, TokenAccount>,
+    pub vault_token_account: Box<Account<'info, TokenAccount>>,
 
     /// Аккаунт для комиссии
     #[account(
@@ -446,11 +504,11 @@ pub struct Deposit<'info> {
         constraint = fee_wallet.key() != vault_token_account.key()
             @ VaultError::InvalidTokenAccount,
     )]
-    pub fee_wallet: Account<'info, TokenAccount>,
+    pub fee_wallet: Box<Account<'info, TokenAccount>>,
 
     /// Mint share-токенов
     #[account(mut)]
-    pub share_mint: Account<'info, Mint>,
+    pub share_mint: Box<Account<'info, Mint>>,
 
     /// Исходный токен-аккаунт пользователя
     #[account(
@@ -462,7 +520,7 @@ pub struct Deposit<'info> {
         constraint = user_token_account.key() != vault_token_account.key()
             @ VaultError::InvalidTokenAccount,
     )]
-    pub user_token_account: Account<'info, TokenAccount>,
+    pub user_token_account: Box<Account<'info, TokenAccount>>,
 
     /// Аккаунт пользователя для получения shares
     #[account(
@@ -470,7 +528,7 @@ pub struct Deposit<'info> {
         constraint = user_share_account.owner == user.key(),
         constraint = user_share_account.mint == share_mint.key(),
     )]
-    pub user_share_account: Account<'info, TokenAccount>,
+    pub user_share_account: Box<Account<'info, TokenAccount>>,
 
     pub user: Signer<'info>,
 
@@ -487,7 +545,7 @@ pub struct Withdraw<'info> {
         has_one = vault_token_account,
         has_one = share_mint,
     )]
-    pub vault_state: Account<'info, VaultState>,
+    pub vault_state: Box<Account<'info, VaultState>>,
 
     /// Карточка пользователя
     #[account(
@@ -501,7 +559,7 @@ pub struct Withdraw<'info> {
         constraint = user_card.owner == user.key(),
         constraint = user_card.vault == vault_state.key(),
     )]
-    pub user_card: Account<'info, UserCard>,
+    pub user_card: Box<Account<'info, UserCard>>,
 
     /// Токен-аккаунт Vault
     #[account(
@@ -509,11 +567,11 @@ pub struct Withdraw<'info> {
         constraint = vault_token_account.mint == vault_state.token_mint,
         constraint = vault_token_account.owner == vault_state.key(),
     )]
-    pub vault_token_account: Account<'info, TokenAccount>,
+    pub vault_token_account: Box<Account<'info, TokenAccount>>,
 
     /// Mint share-токенов
     #[account(mut)]
-    pub share_mint: Account<'info, Mint>,
+    pub share_mint: Box<Account<'info, Mint>>,
 
     /// Исходный токен-аккаунт пользователя
     #[account(
@@ -525,7 +583,7 @@ pub struct Withdraw<'info> {
         constraint = user_token_account.key() != vault_token_account.key()
             @ VaultError::InvalidTokenAccount,
     )]
-    pub user_token_account: Account<'info, TokenAccount>,
+    pub user_token_account: Box<Account<'info, TokenAccount>>,
 
     /// Аккаунт пользователя для получения shares
     #[account(
@@ -533,7 +591,7 @@ pub struct Withdraw<'info> {
         constraint = user_share_account.owner == user.key(),
         constraint = user_share_account.mint == share_mint.key(),
     )]
-    pub user_share_account: Account<'info, TokenAccount>,
+    pub user_share_account: Box<Account<'info, TokenAccount>>,
 
     pub user: Signer<'info>,
 
@@ -581,6 +639,27 @@ pub enum VaultError {
     WithdrawTooSmall,
     #[msg("Insufficient shares")]
     InsufficientShares,
+
+    #[msg("Unauthorized: only admin can call this")]
+    Unauthorized,
+    #[msg("Vault funds are in the market: deposit/withdraw paused until sync_vault")]
+    InMarket,
+    #[msg("Pair token (TOKEN_B) is not set: call add_pair_token")]
+    PairNotSet,
+    #[msg("Pair token must differ from vault token")]
+    SameToken,
+    #[msg("Pool does not match vault token pair")]
+    WrongPool,
+    #[msg("tick_lower must be less than tick_upper")]
+    InvalidTickRange,
+    #[msg("Position is already open")]
+    PositionAlreadyOpen,
+    #[msg("No open position")]
+    NoOpenPosition,
+    #[msg("Cannot sync: position is still open, call close_position first")]
+    PositionOpen,
+    #[msg("Cannot sync: vault still holds TOKEN_B, swap it back to TOKEN_A first")]
+    TokenBNotZero,
 }
 
 // ============================================================
@@ -600,10 +679,14 @@ pub struct VaultState {
     pub total_tokens: u64,
     pub total_shares: u64,
     pub fee_wallet: Pubkey,
+    pub token_mint_b: Pubkey,          
+    pub vault_token_account_b: Pubkey, 
+    pub position_nft_mint: Pubkey,  
+    pub in_market: bool,             
 }
 
 impl VaultState {
-    pub const LEN: usize = 8 + 32 * 5 + 1 + 1 + 8 + 8;
+    pub const LEN: usize = 8 + 32 * 5 + 1 + 1 + 8 + 8 + 32 + 32 + 32 + 1;
 }
 
 /// Личная карточка пользователя
