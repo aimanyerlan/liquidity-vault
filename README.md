@@ -2,6 +2,15 @@
 
 Сквозной учебный проект по Solana (недели 8–15). Основа — шаблон преподавателя 0xnurda/vault-dev.
 
+
+## Team Members
+
+| Участники | GitHub | 
+|--------|--------|
+| Aiman Yerlan | [@aimanyerlan](https://github.com/aimanyerlan) | 
+| Ulzhan | [@seutapol](https://github.com/seutapol) |
+
+
 Program ID (devnet): `GUCvUxSVPPYudrxDT3RLf3ESEwmiFDJ273iwqoNm1YV2`
 
 ---
