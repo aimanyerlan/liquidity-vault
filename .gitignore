@@ -29,3 +29,6 @@ devnet-pool.json
 # Build and test logs
 build.log
 unit-test.log
+
+# Local backup files
+*.bak

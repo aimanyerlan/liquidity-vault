@@ -242,3 +242,33 @@ export async function closePosition(wallet: BrowserWallet): Promise<string> {
     .preInstructions([CU])
     .rpc();
 }
+
+export async function loadPoolPrice(): Promise<number> {
+  const { poolInfo } = await loadPool();
+
+  const price = Number(poolInfo.price);
+
+  if (!Number.isFinite(price) || price <= 0) {
+    throw new Error("Pool price is unavailable");
+  }
+
+  return price;
+}
+
+export async function loadPositionRange() {
+  const position = await currentPosition();
+  const { poolInfo } = await loadPool();
+
+  const decimalsA = poolInfo.mintA.decimals;
+  const decimalsB = poolInfo.mintB.decimals;
+
+  const tickToPrice = (tick: number) =>
+    Math.pow(1.0001, tick) *
+    Math.pow(10, decimalsA - decimalsB);
+
+  return {
+    lower: tickToPrice(position.tickLower),
+    upper: tickToPrice(position.tickUpper),
+    current: Number(poolInfo.price),
+  };
+}

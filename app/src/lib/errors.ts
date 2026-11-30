@@ -36,7 +36,9 @@ export function describeError(err: any): string {
   // SPL Token: custom program error 0x1 = InsufficientFunds (токенов меньше, чем списываем)
   if (/custom program error: 0x1\b/.test(text)) return "Не хватает токенов на балансе.";
   // только фраза: «429» как подстрока встречается в подписях и логах («consumed 14293 … units»)
-  if (/too many requests/i.test(text)) return "Devnet RPC просит подождать (лимит запросов). Попробуйте через минуту.";
+  if (/too many requests|rate limits? exceeded|429\b/i.test(text)) {
+  return "Devnet is temporarily busy. Please wait a minute before refreshing.";
+}
   if (/blockhash not found|block height exceeded/i.test(text)) return "Транзакция не успела пройти. Попробуйте ещё раз.";
   if (err?.name === "TokenAccountNotFoundError") {
     return "Аккаунт токена не найден в devnet. Проверьте app/src/vault-config.json (админ: yarn setup-demo).";

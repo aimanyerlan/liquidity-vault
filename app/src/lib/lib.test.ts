@@ -95,7 +95,7 @@ describe("describeError", () => {
   });
 
   it("лимит RPC", () => {
-    expect(describeError({ message: "429 Too Many Requests" })).toMatch(/лимит/);
+    expect(describeError({ message: "429 Too Many Requests" })).toMatch(/Devnet is temporarily busy/);
   });
 
   it("не дождались подтверждения — предупреждает, что транзакция могла пройти", () => {
